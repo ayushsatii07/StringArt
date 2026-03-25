@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>String Art Animation</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0f0f11;
+      font-family: system-ui, sans-serif;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      margin-bottom: 1.5rem;
+      color: #ffffff;
+    }
+
+    #controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 24px;
+      margin-bottom: 1.2rem;
+      justify-content: center;
+      align-items: center;
+      background: rgba(255,255,255,0.05);
+      border: 0.5px solid rgba(255,255,255,0.1);
+      border-radius: 12px;
+      padding: 1rem 1.5rem;
+      width: 100%;
+      max-width: 860px;
+    }
+
+    .ctrl {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #aaa;
+    }
+
+    .ctrl label { white-space: nowrap; }
+
+    .ctrl input[type="range"] {
+      width: 110px;
+      accent-color: #7209b7;
+      cursor: pointer;
+    }
+
+    .ctrl span {
+      font-size: 13px;
+      font-weight: 500;
+      color: #fff;
+      min-width: 26px;
+      text-align: right;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      max-width: 860px;
+      border-radius: 12px;
+      border: 0.5px solid rgba(255,255,255,0.1);
+    }
+  </style>
+</head>
+<body>
+
+  <h1>String Art</h1>
+
+  <div id="controls">
+    <div class="ctrl">
+      <label for="c-count">Lines</label>
+      <input type="range" id="c-count" min="1" max="8" value="3" step="1">
+      <span id="v-count">3</span>
+    </div>
+    <div class="ctrl">
+      <label for="c-len">Length</label>
+      <input type="range" id="c-len" min="60" max="400" value="180" step="10">
+      <span id="v-len">180</span>
+    </div>
+    <div class="ctrl">
+      <label for="c-spd">Speed</label>
+      <input type="range" id="c-spd" min="1" max="10" value="4" step="1">
+      <span id="v-spd">4</span>
+    </div>
+    <div class="ctrl">
+      <label for="c-trail">Trail</label>
+      <input type="range" id="c-trail" min="5" max="30" value="14" step="1">
+      <span id="v-trail">14</span>
+    </div>
+  </div>
+
+  <canvas id="c"></canvas>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    /* ── Color palettes ── */
+    const palettes = [
+      ['#f72585','#7209b7','#3a0ca3','#4361ee','#4cc9f0'],
+      ['#ff6b6b','#feca57','#48dbfb','#ff9ff3','#54a0ff'],
+      ['#00b4d8','#0077b6','#023e8a','#48cae4','#90e0ef'],
+      ['#06d6a0','#118ab2','#073b4c','#ffd166','#ef476f'],
+      ['#e63946','#457b9d','#1d3557','#a8dadc','#f1faee'],
+      ['#f8961e','#f9c74f','#90be6d','#43aa8b','#577590'],
+      ['#ff0a54','#ff477e','#ff7096','#ff85a1','#fbb1bd'],
+      ['#c77dff','#9d4edd','#7b2d8b','#e0aaff','#5a189a'],
+    ];
+
+    let W, H;
+
+    /* ── Resize canvas to fill its CSS width, 52% aspect ratio ── */
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      W = canvas.width  = Math.floor(rect.width * devicePixelRatio);
+      H = canvas.height = Math.floor(rect.width * 0.52 * devicePixelRatio);
+      canvas.style.height = (rect.width * 0.52) + 'px';
+    }
+
+    const rand    = (a, b) => a + Math.random() * (b - a);
+    const randAng = ()     => Math.random() * Math.PI * 2;
+
+    /* ── A single animated string ── */
+    class StringLine {
+      constructor(id) {
+        this.id      = id;
+        this.palette = palettes[id % palettes.length];
+        this.history = [];
+        this.reset();
+      }
+
+      reset() {
+        const L   = parseInt(document.getElementById('c-len').value) * devicePixelRatio;
+        const spd = parseInt(document.getElementById('c-spd').value) * devicePixelRatio * 0.4;
+
+        this.len = L;
+
+        /* Mid-point velocity */
+        const a    = randAng();
+        this.mx    = Math.cos(a) * spd;
+        this.my    = Math.sin(a) * spd;
+
+        /* B-endpoint offset velocity */
+        const da   = randAng();
+        this.dx    = Math.cos(da) * spd * 0.7;
+        this.dy    = Math.sin(da) * spd * 0.7;
+
+        /* Initial positions */
+        const cx   = rand(L / 2, W - L / 2);
+        const cy   = rand(H * 0.2, H * 0.8);
+        const ea   = randAng();
+        this.ax    = cx + Math.cos(ea) * L / 2;
+        this.ay    = cy + Math.sin(ea) * L / 2;
+        this.bx    = cx - Math.cos(ea) * L / 2;
+        this.by    = cy - Math.sin(ea) * L / 2;
+
+        this.history = [];
+      }
+
+      update() {
+        const spd    = parseInt(document.getElementById('c-spd').value) * devicePixelRatio * 0.4;
+        const L      = parseInt(document.getElementById('c-len').value) * devicePixelRatio;
+        this.len     = L;
+        const maxSpd = spd * 1.5;
+        const clamp  = v => Math.max(-maxSpd, Math.min(maxSpd, v));
+
+        this.mx = clamp(this.mx);
+        this.my = clamp(this.my);
+        this.dx = clamp(this.dx);
+        this.dy = clamp(this.dy);
+
+        /* Move endpoints */
+        this.ax += this.mx;  this.ay += this.my;
+        this.bx += this.dx;  this.by += this.dy;
+
+        /* Bounce helper: returns [new-coord, new-vel] */
+        const bounce = (coord, vel, min, max) => {
+          if (coord < min) return [min + (min - coord) * 0.1,  -vel * (0.85 + rand(-0.15, 0.15))];
+          if (coord > max) return [max - (coord - max) * 0.1,  -vel * (0.85 + rand(-0.15, 0.15))];
+          return [coord, vel];
+        };
+
+        [this.ax, this.mx] = bounce(this.ax, this.mx, 0, W);
+        [this.ay, this.my] = bounce(this.ay, this.my, 0, H);
+        [this.bx, this.dx] = bounce(this.bx, this.dx, 0, W);
+        [this.by, this.dy] = bounce(this.by, this.dy, 0, H);
+
+        /* Enforce fixed length by scaling around the midpoint */
+        const cdx  = this.bx - this.ax;
+        const cdy  = this.by - this.ay;
+        const dist = Math.sqrt(cdx * cdx + cdy * cdy);
+        if (dist > 0.1) {
+          const scale = L / dist;
+          const cx = (this.ax + this.bx) / 2;
+          const cy = (this.ay + this.by) / 2;
+          this.ax = cx - cdx * scale / 2;
+          this.ay = cy - cdy * scale / 2;
+          this.bx = cx + cdx * scale / 2;
+          this.by = cy + cdy * scale / 2;
+        }
+
+        /* Record history, trim to trail length */
+        const trail = parseInt(document.getElementById('c-trail').value);
+        this.history.push({ ax: this.ax, ay: this.ay, bx: this.bx, by: this.by });
+        if (this.history.length > trail) this.history.shift();
+      }
+
+      draw() {
+        const trail = this.history.length;
+        for (let i = 0; i < trail; i++) {
+          const t = (i + 1) / trail;          /* 0 = oldest, 1 = newest */
+          const s = this.history[i];
+
+          /* Multicolor gradient along the line */
+          const grad = ctx.createLinearGradient(s.ax, s.ay, s.bx, s.by);
+          const c    = this.palette;
+          for (let j = 0; j < c.length; j++) {
+            grad.addColorStop(j / (c.length - 1), c[j]);
+          }
+
+          ctx.beginPath();
+          ctx.moveTo(s.ax, s.ay);
+          ctx.lineTo(s.bx, s.by);
+          ctx.strokeStyle  = grad;
+          ctx.globalAlpha  = t * t * 0.85;    /* quadratic fade */
+          ctx.lineWidth    = (1.5 + t * 2) * devicePixelRatio;
+          ctx.lineCap      = 'round';
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    /* ── Line pool ── */
+    let lines = [];
+
+    function syncLines() {
+      const n = parseInt(document.getElementById('c-count').value);
+      while (lines.length < n) lines.push(new StringLine(lines.length));
+      lines.length = n;
+    }
+
+    /* ── Wire up controls ── */
+    function linkControl(inputId, labelId) {
+      const el = document.getElementById(inputId);
+      const vl = document.getElementById(labelId);
+      el.addEventListener('input', () => {
+        vl.textContent = el.value;
+        if (inputId === 'c-count')               syncLines();
+        if (inputId === 'c-spd' || inputId === 'c-len') lines.forEach(l => l.reset());
+      });
+    }
+
+    linkControl('c-count', 'v-count');
+    linkControl('c-len',   'v-len');
+    linkControl('c-spd',   'v-spd');
+    linkControl('c-trail', 'v-trail');
+
+    /* ── Bootstrap ── */
+    resize();
+    syncLines();
+    window.addEventListener('resize', () => { resize(); lines.forEach(l => l.reset()); });
+
+    /* ── Render loop ── */
+    function loop() {
+      requestAnimationFrame(loop);
+
+      /* Translucent fill creates the motion-blur / trail fade */
+      ctx.fillStyle = 'rgba(15, 15, 17, 0.22)';
+      ctx.fillRect(0, 0, W, H);
+
+      lines.forEach(l => { l.update(); l.draw(); });
+    }
+
+    /* First frame: solid background so canvas isn't transparent */
+    ctx.fillStyle = '#0f0f11';
+    ctx.fillRect(0, 0, W, H);
+
+    loop();
+  </script>
+</body>
+</html>
